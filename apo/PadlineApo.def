@@ -1,0 +1,4 @@
+LIBRARY PadlineApo
+EXPORTS
+    DllGetClassObject PRIVATE
+    DllCanUnloadNow PRIVATE
