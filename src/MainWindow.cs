@@ -17,7 +17,7 @@ using Forms = System.Windows.Forms;
 
 namespace Padline
 {
-    class MainWindow : Window
+    partial class MainWindow : Window
     {
         class Tile { public Button Button; public Border Bar; public Grid Track; }
 
@@ -37,6 +37,7 @@ namespace Padline
         bool quitting, installing;
         Action<Key, int> captureKey; // set while the hotkey dialog is open
         IInputElement focusBeforeOverlay;
+        Action overlayClosed; // clean-up of the open dialog
 
         readonly StackPanel sections, overlayBody, empty;
         readonly WrapPanel tilePanel;
@@ -44,7 +45,7 @@ namespace Padline
         readonly Button addButton, settingsButton, noticeButton, stopButton, voiceButton;
         readonly TextBlock noticeText, emptyTitle, emptyText, errorText, sendLabel, earsLabel;
         readonly Slider sendSlider, earsSlider;
-        readonly Border overlay, errorPill;
+        readonly Border overlay, dialog, errorPill;
 
         T Get<T>(string name) where T : class { return (T)root.FindName(name); }
         Brush Paint(string key) { return (Brush)FindResource(key); }
@@ -70,7 +71,7 @@ namespace Padline
             root = (FrameworkElement)Program.LoadXaml("MainWindow.xaml");
             Content = root;
             sections = Get<StackPanel>("Sections"); tilePanel = Get<WrapPanel>("Tiles");
-            overlay = Get<Border>("Overlay"); overlayBody = Get<StackPanel>("OverlayBody");
+            overlay = Get<Border>("Overlay"); dialog = Get<Border>("Dialog"); overlayBody = Get<StackPanel>("OverlayBody");
             empty = Get<StackPanel>("Empty"); emptyTitle = Get<TextBlock>("EmptyTitle"); emptyText = Get<TextBlock>("EmptyText");
             errorPill = Get<Border>("ErrorPill"); errorText = Get<TextBlock>("ErrorText");
             search = Get<TextBox>("Search"); addButton = Get<Button>("AddButton"); settingsButton = Get<Button>("SettingsButton");
@@ -305,7 +306,7 @@ namespace Padline
             AutomationProperties.SetName(more, L.T("actions") + ": " + sound.Name);
             grid.Children.Add(more);
             var info = new DockPanel();
-            var time = new TextBlock { Text = (sound.Favorite ? "★  " : "") + Time(sound.Seconds), Foreground = Paint("Muted"), FontSize = 12.5 };
+            var time = new TextBlock { Text = (sound.Favorite ? "★  " : "") + Time(sound.Length), Foreground = Paint("Muted"), FontSize = 12.5 };
             var key = new TextBlock { Text = sound.Hotkey == null ? "" : sound.Hotkey.ToString(), Foreground = Paint("Accent"), FontSize = 12.5 };
             DockPanel.SetDock(key, Dock.Right);
             info.Children.Add(key);
@@ -344,6 +345,7 @@ namespace Padline
             menu.Items.Add(Item(L.T(sound.Favorite ? "unfavorite" : "favorite"), () => { sound.Favorite = !sound.Favorite; Changed(); }));
             menu.Items.Add(Item(L.T("hotkey"), () => AskHotkey(sound.Name, sound.Hotkey, k => { sound.Hotkey = k; Changed(); })));
             menu.Items.Add(Item(L.T("volume"), () => AskVolume(sound)));
+            menu.Items.Add(Item(L.T("trim"), () => AskTrim(sound)));
             var category = new MenuItem { Header = L.T("category") };
             foreach (var c in new string[] { null }.Concat(settings.Categories))
             {
@@ -528,14 +530,24 @@ namespace Padline
         void OpenOverlay(string title)
         {
             if (overlay.Visibility != Visibility.Visible) focusBeforeOverlay = Keyboard.FocusedElement;
+            FinishDialog();
+            dialog.Width = 500;
             captureKey = null;
             overlayBody.Children.Clear();
             overlayBody.Children.Add(new TextBlock { Text = title, FontSize = 20, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 14) });
             overlay.Visibility = Visibility.Visible;
         }
 
+        void FinishDialog()
+        {
+            var finish = overlayClosed;
+            overlayClosed = null;
+            if (finish != null) finish();
+        }
+
         void CloseOverlay()
         {
+            FinishDialog();
             overlay.Visibility = Visibility.Collapsed;
             if (captureKey != null) { captureKey = null; RegisterHotkeys(); }
             if (focusBeforeOverlay != null) focusBeforeOverlay.Focus();
@@ -865,6 +877,7 @@ namespace Padline
             if (what == "colors") { ShowSettings(); overlayBody.Children.OfType<ComboBox>().First(x => AutomationProperties.GetName(x) == L.T("accent")).BringIntoView(); }
             if (what == "guide") ShowGuide();
             if (what == "rename") AskRename(settings.Sounds[0]);
+            if (what == "trim") AskTrim(settings.Sounds[0]);
             if (what == "hotkey") AskHotkey("Alarm01", null, k => { });
         }
         public void CloseNow() { Quit(); }

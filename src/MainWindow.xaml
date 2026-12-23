@@ -50,7 +50,7 @@
     </Border>
   </Grid>
   <Border x:Name="Overlay" Grid.ColumnSpan="2" Background="#B0080909" Visibility="Collapsed" KeyboardNavigation.TabNavigation="Cycle">
-    <Border Width="500" VerticalAlignment="Center" Margin="0,20" Background="{DynamicResource Base}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="14">
+    <Border x:Name="Dialog" Width="500" VerticalAlignment="Center" Margin="0,20" Background="{DynamicResource Base}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="14">
       <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False"><StackPanel x:Name="OverlayBody" Margin="26,22,26,24"/></ScrollViewer>
     </Border>
   </Border>

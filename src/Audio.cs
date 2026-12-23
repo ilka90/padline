@@ -109,11 +109,15 @@ namespace Padline
         public const int Rate = 48000;
         public const int MaxSeconds = 20 * 60;
         const int BlockSamples = 1 << 16;
+        public const int PeakFrames = 64;
+        const int Fade = Rate / 200;  // 5 ms, so that a cut does not click
+        int skip, keep = int.MaxValue; // frames
         readonly List<short[]> blocks = new List<short[]>();
         volatile int length;           // samples ready, both channels counted
         volatile bool complete;
 
         public string Path;
+        public double From, To;        // the part to keep, in seconds; To 0 means until the end
         public Exception Error;
         public double Seconds;
         public event Action<Clip> Finished;
@@ -122,6 +126,8 @@ namespace Padline
         public bool Complete { get { return complete; } }
 
         public void Start() { new Thread(Decode) { IsBackground = true, Name = "decode" }.Start(); }
+
+        public static int Frames(double seconds) { return (int)Math.Round(seconds * Rate); }
 
         // Only call for index < Length.
         public float Sample(int index)
@@ -154,8 +160,13 @@ namespace Padline
 
         void Append(IntPtr data, int samples)
         {
+            int drop = Math.Min(skip, samples / 2);
+            skip -= drop;
+            samples = Math.Min(samples / 2 - drop, keep - length / 2) * 2;
+            if (samples <= 0) return;
             var incoming = new short[samples];
-            Marshal.Copy(data, incoming, 0, samples);
+            Marshal.Copy(data + drop * 4, incoming, 0, samples);
+            FadeCuts(incoming, samples);
             int read = 0;
             while (read < samples)
             {
@@ -168,6 +179,29 @@ namespace Padline
             }
         }
 
+        void FadeCuts(short[] data, int samples)
+        {
+            for (int i = 0; i < samples; i++)
+            {
+                int frame = (length + i) / 2;
+                int near = Math.Min(From > 0 ? frame : Fade, To > 0 ? keep - 1 - frame : Fade);
+                if (near < Fade) data[i] = (short)(data[i] * near / Fade);
+            }
+        }
+
+        // Loudest sample of every PeakFrames frames, for drawing. Call when complete.
+        public float[] Peaks()
+        {
+            const int n = PeakFrames * 2;
+            var result = new float[(length + n - 1) / n];
+            for (int i = 0; i < length; i++)
+            {
+                float x = Math.Abs(blocks[i / BlockSamples][i % BlockSamples] / 32768f);
+                if (x > result[i / n]) result[i / n] = x;
+            }
+            return result;
+        }
+
         void Decode()
         {
             IMFSourceReader reader = null;
@@ -177,6 +211,9 @@ namespace Padline
                 reader = OpenReader(Path);
                 Seconds = Duration(reader);
                 if (Seconds > MaxSeconds) throw new InvalidOperationException(L.T("tooLong"));
+                skip = Frames(From);
+                if (To > 0) keep = Math.Max(0, Frames(To) - skip);
+                Seconds = To > 0 ? To - From : Math.Max(0, Seconds - From);
                 while (true)
                 {
                     int stream, flags;
@@ -196,11 +233,11 @@ namespace Padline
                         Marshal.ReleaseComObject(sample);
                     }
                     if ((flags & 1) != 0) throw new InvalidDataException(L.T("badFile"));
-                    if ((flags & 2) != 0) break;
+                    if ((flags & 2) != 0 || length / 2 >= keep) break;
                     if (length > MaxSeconds * Rate * 2) throw new InvalidOperationException(L.T("tooLong"));
                 }
                 Seconds = length / 2.0 / Rate;
-                if (length == 0) throw new InvalidDataException(L.T("badFile"));
+                if (length == 0) throw new InvalidDataException(L.T(From > 0 ? "trimGone" : "badFile"));
             }
             catch (COMException) { Error = new InvalidDataException(L.T("badFile")); }
             catch (Exception e) { Error = e; }
@@ -256,7 +293,7 @@ namespace Padline
         public string SoundId;
         public Clip Clip;
         public float Gain;
-        public int Position;
+        public int Position, End = int.MaxValue; // samples
         public bool Stopping;
         float lastGain = -1;
 
@@ -266,9 +303,9 @@ namespace Padline
             float target = Stopping ? 0 : Gain * master;
             float from = lastGain < 0 ? target : lastGain; // ramp changes to avoid clicks
             bool complete = Clip.Complete;
-            Position += Clip.MixInto(buffer, count, Position, from, target);
+            Position += Clip.MixInto(buffer, Math.Max(0, Math.Min(count, End - Position)), Position, from, target);
             lastGain = target;
-            return !Stopping && !(complete && Position >= Clip.Length);
+            return !Stopping && Position < End && !(complete && Position >= Clip.Length);
         }
     }
 
@@ -527,31 +564,53 @@ namespace Padline
         {
             Stop(settings.Overlap ? sound.Id : null);
             if (!MonitorActive && !CableActive) return false;
-            Clip clip;
-            bool isNew = false;
-            lock (cache)
-            {
-                if (!cache.TryGetValue(sound.Path, out clip))
-                {
-                    clip = new Clip { Path = sound.Path };
-                    cache[sound.Path] = clip;
-                    isNew = true;
-                }
-            }
-            Action<Clip> finished = c =>
-            {
-                // Short sounds stay in memory for instant replay; long ones and errors do not.
-                if (c.Error != null || c.Seconds > 30) lock (cache) cache.Remove(sound.Path);
-                if (c.Error != null && Failed != null) Failed(sound, c.Error.Message);
-            };
-            if (isNew) { clip.Finished += finished; clip.Start(); }
+            var clip = Prepare(sound);
             foreach (var o in new[] { monitor, cable })
                 if (o != null && o.Running)
                     o.Add(new Voice { SoundId = sound.Id, Clip = clip, Gain = (float)sound.Volume });
             return true;
         }
 
-        public void Forget(string path) { lock (cache) cache.Remove(path); }
+        static string CacheKey(Sound s) { return s.Path + "|" + s.From.ToString("r") + "|" + s.To.ToString("r"); }
+
+        // Decodes the sound, or takes it from memory.
+        public Clip Prepare(Sound sound)
+        {
+            string key = CacheKey(sound);
+            Clip clip;
+            lock (cache)
+            {
+                if (cache.TryGetValue(key, out clip)) return clip;
+                clip = new Clip { Path = sound.Path, From = sound.From, To = sound.To };
+                cache[key] = clip;
+            }
+            clip.Finished += c =>
+            {
+                // Short sounds stay in memory for instant replay; long ones and errors do not.
+                if (c.Error != null || c.Seconds > 30) lock (cache) cache.Remove(key);
+                if (c.Error != null && Failed != null) Failed(sound, c.Error.Message);
+            };
+            clip.Start();
+            return clip;
+        }
+
+        public void Forget(string path)
+        {
+            lock (cache) foreach (var key in cache.Keys.Where(k => k.StartsWith(path + "|", StringComparison.Ordinal)).ToList()) cache.Remove(key);
+        }
+
+        // Listening in the trim dialog: only to the headphones, never to the microphone.
+        const string PreviewId = "*preview";
+        public Voice Preview(Clip clip, double from, double to, double volume)
+        {
+            StopPreview();
+            if (!MonitorActive) return null;
+            var voice = new Voice { SoundId = PreviewId, Clip = clip, Gain = (float)volume, Position = Clip.Frames(from) * 2, End = Clip.Frames(to) * 2 };
+            monitor.Add(voice);
+            return voice;
+        }
+        public void StopPreview() { if (monitor != null) monitor.StopVoices(PreviewId); }
+        public bool PreviewActive { get { return Progress().ContainsKey(PreviewId); } }
 
         public void Stop(string soundId)
         {

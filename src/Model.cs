@@ -53,7 +53,11 @@ namespace Padline
         [DataMember] public bool Favorite;
         [DataMember] public double Volume = 1;
         [DataMember] public double Seconds;
+        [DataMember] public double From, To; // the part to play, in seconds; To 0 means until the end
         [DataMember] public Hotkey Hotkey;
+
+        // How long it plays; 0 when the file has not been measured.
+        public double Length { get { return To > 0 ? To - From : Math.Max(0, Seconds - From); } }
     }
 
     [DataContract]
@@ -153,6 +157,19 @@ namespace Padline
             { "name", new[] { "Назва", "Name" } },
             { "hotkey", new[] { "Гаряча клавіша", "Hotkey" } },
             { "volume", new[] { "Гучність звуку", "Sound volume" } },
+            { "trim", new[] { "Обрізати", "Trim" } },
+            { "opening", new[] { "Відкриваю звук…", "Opening the sound…" } },
+            { "tooShort", new[] { "Звук закороткий, щоб його обрізати.", "The sound is too short to trim." } },
+            { "trimGone", new[] { "Файл став коротшим, і обраної частини в ньому немає. Відкрий «Обрізати» й обери іншу.", "The file became shorter and no longer has the chosen part. Open Trim and choose another." } },
+            { "listen", new[] { "Прослухати", "Listen" } },
+            { "zoomIn", new[] { "Наблизити", "Zoom in" } },
+            { "zoomOut", new[] { "Віддалити", "Zoom out" } },
+            { "start", new[] { "Початок", "Start" } },
+            { "end", new[] { "Кінець", "End" } },
+            { "length", new[] { "Залишиться ", "Keeps " } },
+            { "wholeSound", new[] { "Увесь звук", "Whole sound" } },
+            { "timeHelp", new[] { "Стрілки вгору та вниз: 0,1 с. Із Shift: 1 с, із Ctrl: 0,01 с.", "Up and down arrows: 0.1 s. With Shift: 1 s, with Ctrl: 0.01 s." } },
+            { "trimHint", new[] { "Потягни межі. Клацни на хвилю, щоб послухати з цього місця, а коліщатком наближай. Тут звук чуєш лише ти. Файл на диску не змінюється.", "Drag the edges. Click the wave to listen from there, and use the wheel to zoom. Only you hear the sound here. The file on disk does not change." } },
             { "category", new[] { "Категорія", "Category" } },
             { "remove", new[] { "Прибрати зі списку", "Remove from list" } },
             { "ok", new[] { "Зберегти", "Save" } },

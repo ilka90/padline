@@ -20,9 +20,11 @@ namespace Padline
             log.AppendLine((ok ? "PASS " : "FAIL ") + name + (detail == "" ? "" : " | " + detail));
         }
 
-        static Clip Decode(string path)
+        static bool Near(double a, double b) { return Math.Abs(a - b) < 1e-6; }
+
+        static Clip Decode(string path, double from = 0, double to = 0)
         {
-            var clip = new Clip { Path = path };
+            var clip = new Clip { Path = path, From = from, To = to };
             clip.Start();
             for (int i = 0; i < 1000 && !clip.Complete; i++) Thread.Sleep(10);
             return clip;
@@ -73,6 +75,25 @@ namespace Padline
 
             if (good != null)
             {
+                double third = good.Seconds / 3;
+                var part = Decode(good.Path, third, 2 * third);
+                int first = Clip.Frames(third) * 2, length = Clip.Frames(2 * third) * 2 - first;
+                bool same = part.Length == length;
+                for (int i = 1000; same && i < length - 1000; i++) same = part.Sample(i) == good.Sample(first + i);
+                Check("trim keeps exactly the chosen part", same, part.Length + " of " + length);
+                Check("trim starts and ends in silence", part.Length > 0 && part.Sample(0) == 0 && part.Sample(part.Length - 1) == 0);
+                var tail = Decode(good.Path, third);
+                Check("trim of the start keeps the end", tail.Length == good.Length - first && tail.Sample(tail.Length - 1) == good.Sample(good.Length - 1));
+                Check("trim outside the file is reported", Decode(good.Path, good.Seconds + 5).Error != null);
+                var peaks = good.Peaks();
+                Check("wave picture covers the sound", peaks.Length == (good.Length + 127) / 128 && peaks.Max() <= 1 && peaks.Max() > 0.001f);
+                var listen = new Output("none", null);
+                var piece = new Voice { SoundId = "p", Clip = good, Gain = 1, Position = first, End = first + 1500 };
+                listen.Add(piece);
+                var heard = new float[960];
+                listen.Fill(heard, 960);
+                listen.Fill(heard, 960);
+                Check("listening stops at the chosen end", piece.Position == piece.End && heard.Skip(540).All(x => x == 0));
                 var o = new Output("none", null);
                 var buffer = new float[960];
                 for (int k = 0; k < 8; k++) o.Add(new Voice { SoundId = "a", Clip = good, Gain = 2 });
@@ -144,13 +165,34 @@ namespace Padline
             Check("missing file cannot be renamed", FileNames.Rename(one, "x", out renamed) != null);
             using (File.OpenRead(renamed = Path.Combine(dir, "TWO.wav"))) { string r2; Check("file in use is reported", FileNames.Rename(renamed, "busy", out r2) != null && r2 == renamed); }
 
+            var wave = new WaveView(new float[75000], 100, 0, 100);
+            Theme.Apply(wave.Resources, "dark", "teal");
+            wave.Measure(new System.Windows.Size(1020, 150));
+            wave.Arrange(new System.Windows.Rect(0, 0, 1020, 150)); // 10 points for every second, 10 at each side
+            double clicked = -1;
+            wave.Clicked += x => clicked = x;
+            bool left = wave.Press(14); wave.Drag(214);
+            bool right = wave.Press(1008); wave.Drag(808);
+            Check("dragging moves both edges", left && right && Near(wave.From, 20) && Near(wave.To, 80), wave.From + " " + wave.To);
+            Check("click on the wave gives its time", !wave.Press(510) && Near(clicked, 50));
+            wave.Press(210); wave.Drag(5000);
+            Check("edges cannot cross", wave.From < wave.To && Near(wave.To - wave.From, WaveView.Shortest));
+            wave.Drag(-5000);
+            Check("edge stays inside the sound", wave.From == 0);
+            wave.SetFrom(30); wave.Zoom(0.1, wave.From);
+            Check("zoom keeps the edge in place and is finer", wave.Press(310) && Near(wave.From, 30));
+            wave.Drag(320);
+            Check("dragging is precise when zoomed", Near(wave.From, 30.1), wave.From.ToString());
+            double t;
+            Check("times are written and read", WaveView.Format(83.456) == "1:23.46" && WaveView.TryParse("1:23.4", out t) && Math.Abs(t - 83.4) < 1e-9
+                && WaveView.TryParse("83,4", out t) && Math.Abs(t - 83.4) < 1e-9 && !WaveView.TryParse("abc", out t) && !WaveView.TryParse("-1", out t) && !WaveView.TryParse("1:2:3", out t));
             var s = new Settings();
-            s.Sounds.Add(new Sound { Name = "Тест", Path = "x.mp3", Hotkey = new Hotkey { Modifiers = 3, Key = 0x70 } });
+            s.Sounds.Add(new Sound { Name = "Тест", Path = "x.mp3", Seconds = 9, From = 1.5, To = 4, Hotkey = new Hotkey { Modifiers = 3, Key = 0x70 } });
             s.Categories.Add("Меми");
             s.Save();
             s.Save();
             var r = Settings.Load();
-            Check("library survives saving", r.Sounds.Count == 1 && r.Sounds[0].Name == "Тест" && r.Sounds[0].Hotkey.ToString() == "Ctrl+Alt+F1" && r.Categories[0] == "Меми");
+            Check("library survives saving", r.Sounds.Count == 1 && r.Sounds[0].Name == "Тест" && r.Sounds[0].From == 1.5 && r.Sounds[0].Length == 2.5 && r.Sounds[0].Hotkey.ToString() == "Ctrl+Alt+F1" && r.Categories[0] == "Меми");
         }
     }
 }
