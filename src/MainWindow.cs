@@ -696,8 +696,9 @@ namespace Padline
             {
                 var chosen = box.SelectedItem as ComboBoxItem;
                 bool on = chosen != null && MicEffect.IsOn((Device)chosen.Tag);
-                connect.Content = L.T(on ? "connected" : "connect");
-                connect.IsEnabled = chosen != null && !on;
+                bool old = on && MicEffect.IsOutdated((Device)chosen.Tag);
+                connect.Content = L.T(old ? "update" : on ? "connected" : "connect");
+                connect.IsEnabled = chosen != null && (!on || old);
                 connect.Opacity = connect.IsEnabled ? 1 : 0.5;
             };
             box.SelectionChanged += (s, e) => update();
@@ -710,6 +711,13 @@ namespace Padline
             {
                 var off = new Button { Content = L.T("disconnect"), Style = (Style)FindResource("Outline") };
                 off.Click += (s, e) => RunInstaller(null);
+                var check = new Button { Content = L.T("testMic"), Style = (Style)FindResource("Outline"), Margin = new Thickness(0, 0, 0, 8) };
+                check.Click += (s, e) =>
+                {
+                    var d = microphones.FirstOrDefault(MicEffect.IsOn);
+                    if (d != null) WorkOnMicrophone("testing", "testingText", d, null);
+                };
+                overlayBody.Children.Add(check);
                 overlayBody.Children.Add(off);
             }
         }
@@ -717,33 +725,58 @@ namespace Padline
         // Connects the effect to a microphone; null removes it.
         void RunInstaller(Device device)
         {
-            if (installing) return;
             string script = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "install.ps1");
             if (!File.Exists(script)) { ShowResult(L.T("noInstaller")); return; }
+            WorkOnMicrophone(device == null ? "disconnecting" : "connecting", "confirmUac", device, () => MicEffect.Install(script, device));
+        }
+
+        // Runs an action in the background, then tests the microphone if there is one, and shows the result.
+        void WorkOnMicrophone(string title, string text, Device device, Func<string> action)
+        {
+            if (installing) return;
             installing = true;
-            OpenOverlay(L.T(device == null ? "disconnecting" : "connecting"));
-            overlayBody.Children.Add(new TextBlock { Text = L.T("confirmUac"), TextWrapping = TextWrapping.Wrap });
-            engine.Dispose(); // the installer replaces the shared file
+            OpenOverlay(L.T(title));
+            overlayBody.Children.Add(new TextBlock { Text = L.T(text), TextWrapping = TextWrapping.Wrap });
+            engine.Dispose(); // the installer and the test need the shared file for themselves
             System.Threading.ThreadPool.QueueUserWorkItem(_ =>
             {
-                string error = null;
-                try { error = MicEffect.Install(script, device); }
-                catch (Exception e) { error = e.Message; }
+                string message = null, report = null;
+                bool ok = false;
+                try
+                {
+                    message = action == null ? null : action();
+                    if (message == null && device != null) message = MicEffect.Test(device, out ok, out report);
+                    else if (message == null) { ok = true; message = L.T("disconnected"); }
+                }
+                catch (Exception e) { message = e.Message; }
                 Dispatcher.BeginInvoke(new Action(() =>
                 {
                     installing = false;
                     RestartAudio();
-                    ShowResult(error ?? L.T(device == null ? "disconnected" : "connectDone"), error == null);
+                    ShowResult(message, ok, report);
                 }));
             });
         }
 
-        void ShowResult(string message, bool ok = false)
+        void ShowResult(string message, bool ok = false, string report = null)
         {
             OpenOverlay(L.T(ok ? "done" : "failed"));
-            overlayBody.Children.Add(new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap });
+            overlayBody.Children.Add(new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap, LineHeight = 22 });
             var close = Action(L.T("close"), "Primary", CloseOverlay);
-            Actions(Action(L.T("settings"), null, ShowSettings), close);
+            var buttons = new List<Button>();
+            if (report != null)
+            {
+                Button copy = null;
+                copy = Action(L.T("copyReport"), "Outline", () =>
+                {
+                    try { Clipboard.SetText(report); copy.Content = L.T("copied"); }
+                    catch (System.Runtime.InteropServices.ExternalException e) { ShowError(e.Message); }
+                });
+                buttons.Add(copy);
+            }
+            buttons.Add(Action(L.T("settings"), null, ShowSettings));
+            buttons.Add(close);
+            Actions(buttons.ToArray());
             FocusLater(close);
         }
 

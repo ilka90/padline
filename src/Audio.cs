@@ -82,7 +82,7 @@ namespace Padline
                 ?? all.FirstOrDefault(d => d.IsCable);
         }
 
-        public static IAudioClient Open(string id, bool capture, AutoResetEvent signal)
+        public static IAudioClient Open(string id, bool calls, AutoResetEvent signal)
         {
             IMMDevice device;
             int hr = ((IMMDeviceEnumerator)new MMDeviceEnumeratorClass()).GetDevice(id, out device);
@@ -91,6 +91,7 @@ namespace Padline
             var iid = typeof(IAudioClient).GUID;
             device.Activate(ref iid, 23, IntPtr.Zero, out o);
             var client = (IAudioClient)o;
+            if (calls) ((IAudioClient2)o).SetClientProperties(new[] { 16, 0, 3, 0 }); // like Discord and other call apps
             var format = new WaveFormat
             {
                 Tag = 3, Channels = 2, Rate = Clip.Rate, Bits = 32, BlockAlign = 8, BytesPerSecond = Clip.Rate * 8
@@ -311,11 +312,13 @@ namespace Padline
         readonly Thread thread;
         protected readonly ManualResetEvent Quit = new ManualResetEvent(false);
         protected readonly string DeviceId;
+        readonly bool calls;
         public volatile bool Running;
         public volatile string Error;
 
-        protected DeviceLoop(string deviceId)
+        protected DeviceLoop(string deviceId, bool calls = false)
         {
+            this.calls = calls;
             DeviceId = deviceId;
             thread = new Thread(Loop) { IsBackground = true, Priority = ThreadPriority.Highest, Name = GetType().Name };
         }
@@ -332,7 +335,7 @@ namespace Padline
                 {
                     try
                     {
-                        client = Devices.Open(DeviceId, false, signal);
+                        client = Devices.Open(DeviceId, calls, signal);
                         Prepare(client);
                         client.Start();
                         Running = true;
@@ -396,7 +399,7 @@ namespace Padline
         }
 
         // Separate from the device so that it can be tested without one.
-        public void Fill(float[] buffer, int samples)
+        public virtual void Fill(float[] buffer, int samples)
         {
             Array.Clear(buffer, 0, samples);
             lock (voices) voices.RemoveAll(v => !v.Mix(buffer, samples, Volume));
@@ -442,7 +445,9 @@ namespace Padline
         IAudioCaptureClient capture;
         float[] data = new float[0];
 
-        public Input(string deviceId, MicBuffer target) : base(deviceId) { this.target = target; }
+        public Action<float[], int> Heard;
+
+        public Input(string deviceId, MicBuffer target, bool calls = false) : base(deviceId, calls) { this.target = target; }
 
         protected override void Prepare(IAudioClient client) { capture = Service<IAudioCaptureClient>(client); }
 
@@ -461,6 +466,7 @@ namespace Padline
                 else Marshal.Copy(p, data, 0, frames * 2);
                 capture.ReleaseBuffer(frames);
                 target.Write(data, frames * 2);
+                if (Heard != null) Heard(data, frames * 2);
                 capture.GetNextPacketSize(out next);
             }
         }

@@ -19,7 +19,9 @@ $classes = "HKLM:\SOFTWARE\Classes\CLSID\$clsid"
 $apos = "HKLM:\SOFTWARE\Classes\AudioEngine\AudioProcessingObjects\$clsid"
 $effects = '{d04e05a6-594b-4fb6-a80d-01af5eed7d1d}'
 $modes = '{d3993a3f-99c2-4402-b5ec-a92a0367664b}'
-$defaultMode = '{C18E2F7E-933D-4965-B7D1-1EEF228D2AF3}'
+# Default, communications (calls), speech, media, movie: drivers may process each one separately
+$allModes = "{C18E2F7E-933D-4965-B7D1-1EEF228D2AF3}", "{98951333-B9CD-48B1-A0A3-FF40682D73F7}", "{FC1CFC9B-B9D6-4CFA-B5E0-4BB2166878B2}",
+            "{4780004E-7133-41D8-8C74-660DADD2C0EE}", "{B26FEB0D-EC94-477C-9494-D1AB8E753F6E}"
 
 function Open-Fx([string]$id) {
     # Only the rights that administrators already have on this key
@@ -142,7 +144,7 @@ try {
     foreach ($n in $numbers.Keys) { Set-Value $apos $n $numbers[$n] }
     $fx = Open-Fx $mic.Id
     $fx.SetValue($values[0], $clsid, 'String')
-    $fx.SetValue($values[1], [string[]]@($defaultMode), 'MultiString')
+    $fx.SetValue($values[1], [string[]]$allModes, 'MultiString')
     $fx.Close()
     if ($AllowUnsigned) { Set-ItemProperty $audio DisableProtectedAudioDG 1 -Type DWord }
     Restart-Audio

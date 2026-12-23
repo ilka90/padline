@@ -75,6 +75,15 @@ namespace Padline
         void GetService(ref Guid iid, [MarshalAs(UnmanagedType.IUnknown)] out object service);
     }
 
+    // IAudioClient with the additions needed to choose the stream category.
+    [ComImport, Guid("726778CD-F60A-4eda-82DE-E47610CD78AA"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IAudioClient2
+    {
+        void _1(); void _2(); void _3(); void _4(); void _5(); void _6(); void _7(); void _8(); void _9(); void _10(); void _11(); void _12();
+        void _13();
+        void SetClientProperties([MarshalAs(UnmanagedType.LPArray)] int[] properties); // size, offload, category, options
+    }
+
     [ComImport, Guid("F294ACFC-3146-4483-A7BF-ADDCA7C260E2"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     interface IAudioRenderClient
     {
