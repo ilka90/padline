@@ -90,7 +90,7 @@ if (-not $values) { Write-Warning 'Other effects use every suitable slot of this
 $protection = (Get-ItemProperty $audio).DisableProtectedAudioDG
 if ($null -eq $protection) { $protection = 2 } # 2 means that the value did not exist
 $changed = [int][bool]$AllowUnsigned
-if ($old.EndpointId) { $protection = [Math]::Min(2, $old.ProtectionBefore); $changed = $changed -bor $old.ProtectionChanged }
+if ($old.EndpointId) { $protection = if ($old.ProtectionBefore -gt 1) { 2 } else { $old.ProtectionBefore }; $changed = $changed -bor $old.ProtectionChanged }
 
 Write-Output "Microphone:  $($mic.Title)"
 if ($old.EndpointId) { Write-Output "Now used:    $($old.Microphone)" }
