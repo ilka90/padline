@@ -1,51 +1,66 @@
-<img src="assets/logo.svg" width="72" alt="Логотип Padline">
+<img src="assets/logo.svg" width="72" alt="Padline logo">
 
 # Padline
 
-Проста саундборд-програма для Windows з відкритим кодом: звуки чують і твої співрозмовники, і ти.
+A simple open source soundboard for Windows. Play sounds into your microphone in Discord and games, with no virtual cable needed. Both you and the people you talk to hear them.
 
-- Перетягни аудіофайли у вікно й натисни плитку, щоб відтворити або зупинити звук.
-- Права кнопка миші на плитці: гаряча клавіша, гучність, категорія, обране, перейменування (також F2).
-- Обрізка звуку: права кнопка миші → **Обрізати**. Потягни межі на хвилі або введи точний час. Сам файл не змінюється.
-- Окрема гучність для мікрофона і для себе.
-- Українська та англійська мови, керування з клавіатури, масштаб до 150%.
-- Темна, світла або системна тема та п'ять кольорів на вибір.
+![Padline window](screenshot.png)
 
-![Вікно Padline](screenshot.png)
+## Features
 
-## Щоб звуки чули інші
+- Drop audio files into the window and click a tile to play or stop a sound.
+- Trim a sound: right-click → **Trim**, then drag the edges on the waveform or type an exact time. The file itself is not changed.
+- Right-click a tile for its hotkey, volume, category, favorites and renaming (also F2).
+- Separate volume for the microphone and for yourself.
+- Dark, light or system theme, and five accent colors.
+- English and Ukrainian interface, keyboard control, scaling up to 150%.
 
-1. Відкрий налаштування Padline, обери мікрофон і натисни **Підключити**.
-2. Підтверди запит Windows. Звук у всіх програмах зникне на кілька секунд.
-3. У Discord або грі залиш той самий мікрофон.
+![Trim editor](screenshot-trim.png)
 
-Не чути в Discord? Натисни «Перевірити мікрофон» у налаштуваннях: Padline покаже, чи доходять звуки, і дасть скопіювати звіт. Якщо мікрофон підключено версією 0.1.0, спершу натисни «Оновити».
+## Install
 
-Padline додає до мікрофона власний ефект (`apo/`). Він лише пропускає голос і нічого не записує. Кнопка **Відключити від мікрофона** повертає попередні налаштування. Ефект не підписаний Microsoft: перевірено на Windows 11 із вбудованим мікрофоном Intel Smart Sound, на інших системах може не завантажитися. Тоді можна скористатися [VB-CABLE](https://vb-audio.com/Cable/): Padline знайде його сам, а в Discord треба обрати мікрофон **CABLE Output**.
+1. Download `Padline-x.y.z.zip` from [Releases](https://github.com/ilka90/padline/releases) and unzip the whole folder. "Source code" does not contain the program.
+2. Run `Padline.exe`.
 
-Те саме з командного рядка: `install.ps1` без параметрів лише показує, що зміниться.
+Padline is not digitally signed, so Windows may show a warning. To switch the language, open Settings (**Налаштування**) → Language (**Мова**).
 
-## Збірка
+## Let others hear your sounds
 
-Саму програму збирає компілятор, що вже є у Windows:
+1. Open Settings, choose your microphone and press **Connect**.
+2. Confirm the Windows prompt. Sound in all apps stops for a few seconds.
+3. Keep the same microphone selected in Discord or your game.
 
-    powershell -ExecutionPolicy Bypass -File apo\build.ps1   # ефект; потрібен g++ x64, наприклад w64devkit
+Not heard in Discord? Press **Test the microphone** in Settings: Padline shows whether the sounds arrive and lets you copy a report. If you connected the microphone with version 0.1.0, press **Update** first.
+
+Padline adds its own audio effect (`apo/`) to the microphone. The effect passes your voice through and records nothing. **Disconnect from the microphone** restores the previous settings; do this before deleting Padline.
+
+The effect is not signed by Microsoft. It has been tested on Windows 11 with a built-in Intel Smart Sound microphone and may not load on other systems. In that case you can use [VB-CABLE](https://vb-audio.com/Cable/): Padline finds it by itself, and in Discord you choose the microphone **CABLE Output**.
+
+The same from the command line: `install.ps1` without parameters only shows what would change.
+
+## Build
+
+The compiler that ships with Windows builds the program:
+
+    powershell -ExecutionPolicy Bypass -File apo\build.ps1   # the effect; needs g++ for x64, for example w64devkit
     powershell -ExecutionPolicy Bypass -File build.ps1
 
-Результат: `dist\Padline.exe`. Беззвучна самоперевірка:
+The result is `dist\Padline.exe`. Silent self-test:
 
     .\dist\Padline.exe --selftest log.txt C:\Windows\Media\Alarm01.wav
 
-## Код
+## Code
 
-- `src/Audio.cs`: декодування, мікшер, WASAPI
-- `src/MainWindow.cs`, `src/*.xaml`: інтерфейс
-- `src/MicEffect.cs`, `apo/`: ефект для мікрофона та його тест
-- `src/TrimDialog.cs`, `src/WaveView.cs`: обрізка звуку
-- `src/Theme.cs`, `src/Theme.xaml`: теми й кольори
-- `assets/`: логотип і скрипт, що малює значок
-- `src/Model.cs`: бібліотека, налаштування, переклади
+- `src/Audio.cs`: decoding, mixer, WASAPI
+- `src/MainWindow.cs`, `src/*.xaml`: interface
+- `src/MicEffect.cs`, `apo/`: the microphone effect and its test
+- `src/TrimDialog.cs`, `src/WaveView.cs`: trimming
+- `src/Theme.cs`, `src/Theme.xaml`: themes and colors
+- `src/Model.cs`: library, settings, translations
+- `assets/`: logo and the script that draws the icon
 
-Бібліотека зберігається в `%APPDATA%\Padline`. Аудіофайли не копіюються: програма пам'ятає шлях до них.
+The library is stored in `%APPDATA%\Padline`. Audio files are not copied: Padline remembers where they are.
 
-Ліцензія: MIT.
+## License
+
+[MIT](LICENSE)
